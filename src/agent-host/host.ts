@@ -490,6 +490,7 @@ import {
 } from './bridge'
 import type { SessionProviderLaunchSpec } from './providers/adapters'
 import { AgentProviderManager } from './providers/manager'
+import { withProviderModels, withProviderReadiness } from './providers/tool-readiness'
 import { migrateLegacyAgentApiKeys, type LegacyApiKeyAgent } from './providers/migration'
 import { createHostProviderLibraryPort } from './providers/port'
 import { hasDeviceTools } from '../device-host/discovery'
@@ -2452,9 +2453,9 @@ export class AgentHost {
       hostId: () => os.hostname(),
       hostName: () => this.localHostName(),
       projects: () => this.projects.list(),
-      agents: () => this.agents.statuses(),
+      agents: () => this.toolAgentStatuses(),
       localWorkingSessions: () => this.sessions.countWorkingSessions(),
-      agentOptions: (agentId) => this.agentOptions.get(agentId),
+      agentOptions: (agentId) => this.toolAgentOptions(agentId),
       roles: () => this.roles.list(),
       bridge: (call) => this.hostBridgeCall(call),
       onEventsNeeded: (needed) => {
@@ -2711,9 +2712,9 @@ export class AgentHost {
           return this.sessions.startFromTool(callerId, params)
         },
         carried: (callerId, agentId) => this.sessions.carriedOptions(callerId, agentId),
-        agentOptions: (agentId) => this.agentOptions.get(agentId),
+        agentOptions: (agentId) => this.toolAgentOptions(agentId),
         optionsStale: (agentId) => this.agents.hasStaleConfigOptions(agentId),
-        readOptions: (agentId) => this.agents.readFirstOptions(agentId),
+        readOptions: (agentId) => this.readToolAgentOptions(agentId),
         choices: (sessionId) => this.sessions.toolChoices(sessionId),
         held: (sessionId) => this.sessions.firstHeld(sessionId),
         send: (sessionId, text, from, now) =>
@@ -2730,7 +2731,7 @@ export class AgentHost {
         name: (sessionId) => this.sessions.toolName(sessionId),
         agentName: (sessionId) => this.sessions.agentName(sessionId),
         agentLabel: (agentId) => this.agents.name(agentId),
-        agents: () => this.agents.statuses(),
+        agents: () => this.toolAgentStatuses(),
         defaultAgent: () => this.settings.defaultAgent,
         roles: () => this.roles.list(),
         role: (ref) => this.roles.get(ref),
@@ -7891,6 +7892,36 @@ export class AgentHost {
     return inspectLightAgent(this.agents, agentId)
   }
 
+  /** The agents as a Bot's tools see them: one a bound Model API provider serves needs no sign-in. */
+  private toolAgentStatuses(): AgentStatus[] {
+    const providers = this.providers.list()
+    return this.agents
+      .statuses()
+      .map((status) =>
+        withProviderReadiness(status, this.agentProviders?.getConfig(status.id), providers),
+      )
+  }
+
+  /** Reads an agent's options for the Bot tools, unless bound providers list its models instead. */
+  private readToolAgentOptions(agentId: AgentId): Promise<void> {
+    return this.agentProviders?.isOfficialDisabled(agentId) &&
+      this.agentProviders.hasUsableBoundProviderSync(agentId)
+      ? Promise.resolve()
+      : this.agents.readFirstOptions(agentId)
+  }
+
+  /** An agent's options as a Bot's tools see them: its models as New session lists them. */
+  private toolAgentOptions(agentId: AgentId): AgentOptions | null {
+    const status = this.agents.status(agentId)
+    return withProviderModels(
+      agentId,
+      status.harnessId,
+      this.agentOptions.get(agentId),
+      this.agentProviders?.getConfig(agentId),
+      this.providers.list(),
+    )
+  }
+
   /** Ordered fallback candidates for a project: extra hints, latest session agent, then host agents. */
   private lightCandidates(project: string | null, extra?: readonly (AgentId | null)[]): AgentId[] {
     const ordered: AgentId[] = []
@@ -10215,8 +10246,7 @@ export class AgentHost {
       },
       'sessions.recordRemoteDelegation': (params) => sessions.recordRemoteDelegation(params),
       'sessions.toolCatalog': async ({ agentId }): Promise<RemoteAgentCatalog> => {
-        const listed = this.agents
-          .statuses()
+        const listed = this.toolAgentStatuses()
           .filter((status) => agentId === undefined || status.id === agentId)
           .flatMap((status) => {
             const state = toolAgentStatus(status)
@@ -10229,14 +10259,14 @@ export class AgentHost {
               status.harnessId === 'cursor' ||
               status.harnessId === 'hermes' ||
               status.harnessId === 'zcode') &&
-            !this.agentOptions.get(status.id)
+            !this.toolAgentOptions(status.id)
           const stale = !missing && (await this.agents.hasStaleConfigOptions(status.id))
           if (missing || stale) {
-            await this.agents.readFirstOptions(status.id).catch(() => {})
+            await this.readToolAgentOptions(status.id).catch(() => {})
           }
         }
         const agents = listed.map(({ status, state }) => {
-          const cached = this.agentOptions.get(status.id)
+          const cached = this.toolAgentOptions(status.id)
           const offer = offered(cached)
           const effortOptionId = offeredEffortOptionId(cached)
           const unranked = unrankedModesOf(cached)
