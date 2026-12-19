@@ -739,6 +739,22 @@ function teardownTransport(entry: ManagedSession, notifyRemoteClose: boolean): v
   }
 }
 
+function createNoticeHandler(entry: ManagedSession) {
+  let lastSeq = 0
+  return (seq: number | undefined, notice: RemoteDesktopSessionSnapshot['notice']): void => {
+    // Older hosts send unnumbered notices and never send recovery events.
+    if (seq === undefined) {
+      if (!notice || lastSeq !== 0) return
+    } else {
+      if (!Number.isSafeInteger(seq) || seq <= lastSeq) return
+      lastSeq = seq
+    }
+    if (notice || entry.snapshot.notice?.code === 'uipi_blocked') {
+      commitSnapshot(entry, { notice })
+    }
+  }
+}
+
 function startConnection(
   entry: ManagedSession,
   options?: { bypassP2pBackoff?: boolean; initialMode?: RemoteDesktopMode },
@@ -784,6 +800,7 @@ function startConnection(
     if (entry.connectEpoch !== epoch) return
     entry.binary = null
     if (fallbackRoute) commitSnapshot(entry, { routeKind: fallbackRoute })
+    const applyNotice = createNoticeHandler(entry)
     const openBuffer = new RemoteDesktopOpenEventBuffer()
     entry.openBuffer = openBuffer
 
@@ -842,7 +859,11 @@ function startConnection(
           break
         case 'remoteDesktop.notice':
           if (event.viewerId !== entry.snapshot.viewerId) return
-          commitSnapshot(entry, { notice: { code: event.code, message: event.message } })
+          applyNotice(event.noticeSeq, { code: event.code, message: event.message })
+          break
+        case 'remoteDesktop.uipiCleared':
+          if (event.viewerId !== entry.snapshot.viewerId) return
+          applyNotice(event.noticeSeq, null)
           break
         case 'remoteDesktop.stats':
           if (event.viewerId !== entry.snapshot.viewerId) return
@@ -926,6 +947,7 @@ function startConnection(
       })
   }
 
+  const applyNotice = createNoticeHandler(entry)
   const applyBinaryControl = (msg: RemoteDesktopHostToViewerControl): void => {
     if (entry.connectEpoch !== epoch) return
     switch (msg.type) {
@@ -973,7 +995,10 @@ function startConnection(
         })
         break
       case 'notice':
-        commitSnapshot(entry, { notice: { code: msg.code, message: msg.message } })
+        applyNotice(msg.noticeSeq, { code: msg.code, message: msg.message })
+        break
+      case 'uipi.cleared':
+        applyNotice(msg.noticeSeq, null)
         break
       case 'session.stats':
         commitSnapshot(entry, {
@@ -1030,7 +1055,7 @@ function startConnection(
   if (binary) {
     entry.binary = binary
     entry.binaryUnsub = binary.onMessage((inbound) => {
-      if (entry.connectEpoch !== epoch) return
+      if (entry.connectEpoch !== epoch || entry.binary !== binary) return
       switch (inbound.type) {
         case 'phase':
           if (inbound.routeKind) commitSnapshot(entry, { routeKind: inbound.routeKind })

@@ -818,6 +818,66 @@ describe('remote-desktop-sessions keep-alive lifecycle', () => {
     vi.useRealTimers()
   })
 
+  it('accepts only fresh UIPI recovery for the affected binary viewer', () => {
+    const first = createFakeBinaryHandle()
+    const second = createFakeBinaryHandle()
+    resetRemoteDesktopSessionsForTest({
+      openBinaryViewer: (host) => (host === 'a' ? first : second).handle,
+    })
+    attachRemoteDesktopViewer('a', 'A', noopCanvasSink)
+    attachRemoteDesktopViewer('b', 'B', noopCanvasSink)
+    const notice = (key: string) => useRemoteDesktopSessionsStore.getState().byKey[key]?.notice
+    const blocked = { type: 'notice', code: 'uipi_blocked', message: 'blocked' } as const
+    const clear = { type: 'uipi.cleared', noticeSeq: 2 } as const
+    first.emit({ type: 'control', message: { ...blocked, noticeSeq: 1 } })
+    second.emit({ type: 'control', message: blocked })
+    expect(notice('a')?.code).toBe('uipi_blocked')
+    first.emit({ type: 'control', message: clear })
+    first.emit({ type: 'control', message: { ...blocked, noticeSeq: 1 } })
+    expect(notice('a')).toBeNull()
+    expect(notice('b')?.code).toBe('uipi_blocked')
+    first.emit({ type: 'control', message: { ...blocked, noticeSeq: 3 } })
+    first.emit({ type: 'control', message: clear })
+    expect(notice('a')?.code).toBe('uipi_blocked')
+    first.emit({ type: 'control', message: { ...blocked, code: 'permission_lost', noticeSeq: 4 } })
+    first.emit({ type: 'control', message: { ...clear, noticeSeq: 5 } })
+    expect(notice('a')?.code).toBe('permission_lost')
+  })
+
+  it('isolates RPC recovery across viewer IDs and connection epochs', async () => {
+    const listeners: ((event: RemoteDesktopEvent) => void)[] = []
+    resetRemoteDesktopSessionsForTest({
+      openBinaryViewer: () => null,
+      subscribe: (_, listener) => {
+        listeners.push(listener)
+        return () => {}
+      },
+      request: vi.fn().mockResolvedValue({ viewerId: 'current', displays: [] }),
+    })
+    const notice = () => useRemoteDesktopSessionsStore.getState().byKey.a?.notice
+    const blocked = {
+      type: 'remoteDesktop.notice',
+      viewerId: 'current',
+      code: 'uipi_blocked',
+      message: 'blocked',
+      noticeSeq: 1,
+    } as const
+    const clear = { type: 'remoteDesktop.uipiCleared', viewerId: 'current', noticeSeq: 2 } as const
+    attachRemoteDesktopViewer('a', 'A', noopCanvasSink)
+    listeners[0]!(blocked)
+    await flushMicrotasks()
+    expect(notice()?.code).toBe('uipi_blocked')
+    reconnectRemoteDesktopSession('a')
+    await flushMicrotasks()
+    expect(notice()).toBeNull()
+    listeners[1]!(blocked)
+    listeners[0]!(clear)
+    listeners[1]!({ ...clear, viewerId: 'other' })
+    expect(notice()?.code).toBe('uipi_blocked')
+    listeners[1]!(clear)
+    expect(notice()).toBeNull()
+  })
+
   it('suspends with video.pause on detach, keeps thumbnail, and resumes without reconnecting', () => {
     const opens: ReturnType<typeof createFakeBinaryHandle>[] = []
     resetRemoteDesktopSessionsForTest({

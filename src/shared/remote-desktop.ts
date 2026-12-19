@@ -382,7 +382,9 @@ export type RemoteDesktopHostToViewerControl =
       type: 'notice'
       code: RemoteDesktopNoticeCode
       message: string
+      noticeSeq?: number
     }
+  | { type: 'uipi.cleared'; noticeSeq: number }
   | ({ type: 'session.stats' } & RemoteDesktopSessionStats)
   | {
       type: 'session.closed'
@@ -398,6 +400,7 @@ export type RemoteDesktopHostToViewerControl =
 
 /** Control messages sent from the native Remote Desktop plugin to host over `rd/control`. */
 export type RemoteDesktopPluginToHostControl =
+  | { type: 'uipi.cleared' }
   | {
       type: 'session.ready'
       viewerId: string
@@ -587,7 +590,9 @@ export type RemoteDesktopEvent =
       viewerId: string
       code: RemoteDesktopNoticeCode
       message: string
+      noticeSeq?: number
     }
+  | { type: 'remoteDesktop.uipiCleared'; viewerId: string; noticeSeq: number }
   | {
       type: 'remoteDesktop.stats'
       viewerId: string

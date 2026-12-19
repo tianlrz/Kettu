@@ -3268,6 +3268,57 @@ describe('Remote Desktop Data Lane disconnect during async handleOpen handshake 
     await new Promise((r) => setTimeout(r, 15))
   }
 
+  it('orders UIPI recovery per viewer on RPC and binary control streams', async () => {
+    const bridge = new MockPluginBridge()
+    const service = new RemoteDesktopHostService({
+      supported: true,
+      platform: 'win32',
+      getSettings: () => ({ ...DEFAULT_REMOTE_DESKTOP_SETTINGS, enabled: true }),
+      getInstalledBinary: () => ({ installed: true, enabled: true, binaryPath: '/fake/rd-bin' }),
+      bridge,
+    })
+    const port = createMemoryPortPair()
+    service.connectRemotePort({ deviceId: 'dev-a', deviceName: 'Viewer', via: 'direct' }, port.host)
+    const { viewerId } = (await port.rpc('remoteDesktop.open', { mode: 'control' })) as {
+      viewerId: string
+    }
+    const handle = bridge.viewerHandles.get(viewerId)!
+    const blocked = { type: 'notice', code: 'uipi_blocked', message: 'blocked' } as const
+    handle.emitControl(blocked)
+    handle.emitControl({ type: 'uipi.cleared' })
+    handle.emitControl(blocked)
+    expect(port.clientEvents.filter((e) => e.type !== 'remoteDesktop.status')).toMatchObject([
+      { type: 'remoteDesktop.notice', viewerId, code: 'uipi_blocked', noticeSeq: 1 },
+      { type: 'remoteDesktop.uipiCleared', viewerId, noticeSeq: 2 },
+      { type: 'remoteDesktop.notice', viewerId, code: 'uipi_blocked', noticeSeq: 3 },
+    ])
+    port.client.close()
+
+    const lane = createLanePortHarness()
+    service.connectDataLanePort(
+      { deviceId: 'dev-b', deviceName: 'Viewer', via: 'p2p', role: 'owner' },
+      REMOTE_DESKTOP_CONTROL_CHANNEL,
+      { viewerId: 'rd_uipi', mode: 'view' },
+      lane.port,
+    )
+    await flushAsync()
+    const binary = bridge.viewerHandles.get('rd_uipi')!
+    binary.emitControl(blocked)
+    binary.emitControl({ type: 'uipi.cleared' })
+    const decoder = new RemoteDesktopControlDecoder()
+    const controls = lane.sent.flatMap((msg) => {
+      if (msg.type !== 'lane.data') return []
+      const decoded = decoder.push(msg.data)
+      return decoded.ok ? decoded.messages : []
+    })
+    expect(controls.slice(-2)).toMatchObject([
+      { type: 'notice', code: 'uipi_blocked', noticeSeq: 1 },
+      { type: 'uipi.cleared', noticeSeq: 2 },
+    ])
+    lane.disconnectFromRemote()
+    await service.dispose()
+  })
+
   it('cleans up controller, display-sleep blocker, indicator, and capture stream when connectDataLanePort closes during handleOpen', async () => {
     const bridge = new MockPluginBridge()
     const origEnsureStarted = bridge.ensureStarted.bind(bridge)

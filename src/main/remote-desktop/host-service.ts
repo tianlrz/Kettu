@@ -169,6 +169,7 @@ interface ClientPortEntry {
 }
 
 interface ViewerRecord {
+  noticeSeq: number
   readonly viewerId: string
   readonly caller: RemoteDesktopCaller
   readonly portEntry: ClientPortEntry | null
@@ -2188,6 +2189,7 @@ export class RemoteDesktopHostService {
     }
 
     const viewer: ViewerRecord = {
+      noticeSeq: 0,
       viewerId,
       caller,
       portEntry,
@@ -2472,6 +2474,17 @@ export class RemoteDesktopHostService {
           })
           this.sendDataLaneControl(viewer, msg)
           break
+
+        case 'uipi.cleared': {
+          const noticeSeq = ++viewer.noticeSeq
+          this.emitToViewer(viewer, {
+            type: 'remoteDesktop.uipiCleared',
+            viewerId: viewer.viewerId,
+            noticeSeq,
+          })
+          this.sendDataLaneControl(viewer, { type: 'uipi.cleared', noticeSeq })
+          break
+        }
 
         case 'notice':
           if (msg.code === 'permission_lost' && this.platform === 'darwin') {
@@ -3227,6 +3240,7 @@ export class RemoteDesktopHostService {
 
     const initialMode: RemoteDesktopMode = this.hasDesktopControlPermission() ? 'control' : 'view'
     const viewer: ViewerRecord = {
+      noticeSeq: 0,
       viewerId,
       caller: fullCaller,
       portEntry: null,
@@ -3741,14 +3755,17 @@ export class RemoteDesktopHostService {
     code: RemoteDesktopNoticeCode,
     message: string,
   ): void {
+    const noticeSeq = ++viewer.noticeSeq
     this.emitToViewer(viewer, {
       type: 'remoteDesktop.notice',
       viewerId: viewer.viewerId,
+      noticeSeq,
       code,
       message,
     })
     this.sendDataLaneControl(viewer, {
       type: 'notice',
+      noticeSeq,
       code,
       message,
     })
