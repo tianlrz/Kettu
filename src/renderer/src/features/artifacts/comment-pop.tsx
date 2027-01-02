@@ -412,7 +412,11 @@ export function ThreadPop({
   onNewThread?: (() => void) | null
 }) {
   const { t } = useTranslation('artifacts')
-  const [replyDraft, setReplyDraft] = useState(createCommentDraftState)
+  // The popover goes when another thread opens or Esc closes it, so what is typed waits outside it.
+  const stashKey = `${artifactId}\0${thread.id}`
+  const [replyDraft, setReplyDraft] = useState(() =>
+    createCommentDraftState(getStashedDraft(stashKey)),
+  )
   const replyDraftRef = useRef(replyDraft)
   const replySeq = useRef(0)
   const replyInputRef = useRef<HTMLTextAreaElement>(null)
@@ -441,6 +445,8 @@ export function ThreadPop({
 
   const updateReplyDraft = (next: CommentDraftState) => {
     replyDraftRef.current = next
+    // On its way it is not kept, so reopening meanwhile cannot send it twice.
+    stashDraft(stashKey, next.inFlight?.body === next.text ? '' : next.text)
     setReplyDraft(next)
   }
 
@@ -475,7 +481,10 @@ export function ThreadPop({
         if (onAfterReview) onAfterReview('replied')
       },
       (reason: unknown) => {
-        if (!aliveRef.current) return
+        if (!aliveRef.current) {
+          if (!getStashedDraft(stashKey)) stashDraft(stashKey, submission.body)
+          return
+        }
         updateReplyDraft(
           failCommentDraftSubmit(replyDraftRef.current, submission, errorMessage(reason)),
         )
