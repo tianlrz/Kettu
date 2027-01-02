@@ -1235,10 +1235,12 @@ export default function ArtifactsPage({
   let body: ReactNode
   const visibleRowIndices: number[] = []
   for (let idx = baseRange.start; idx < baseRange.end; idx++) visibleRowIndices.push(idx)
-  if (extraRowIndex !== null) {
-    if (extraRowIndex < baseRange.start) visibleRowIndices.unshift(extraRowIndex)
-    else visibleRowIndices.push(extraRowIndex)
+  // A folder's name being typed is in its tile, so the folders stay however far the page scrolls.
+  const namingRow = naming === null ? -1 : layout.rows.findIndex((row) => row.kind === 'block')
+  for (const extra of [extraRowIndex ?? -1, namingRow]) {
+    if (extra >= 0 && !visibleRowIndices.includes(extra)) visibleRowIndices.push(extra)
   }
+  visibleRowIndices.sort((a, b) => a - b)
   let firstVisibleCardId: string | null = null
   let activeIsVisible = false
   for (const idx of visibleRowIndices) {

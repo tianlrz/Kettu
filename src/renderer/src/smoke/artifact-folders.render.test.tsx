@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ArtifactSummary } from '@shared/artifacts'
 import { Root } from '@renderer/app/root'
@@ -96,6 +96,20 @@ describe('the Artifacts page with folders and pins', () => {
         act(() => leaveArtifactsFolder())
         await settle()
       }
+
+      // A name being typed stays when the page scrolls its folder away (#15083).
+      const many = Array.from({ length: 200 }, (_, i) => artifact(`art_${i}`, `Page ${i}`))
+      act(() => useArtifactsStore.setState({ list: many }))
+      fireEvent.click(document.querySelector('[aria-label="New folder"]')!)
+      await settle()
+      const name = document.querySelector<HTMLInputElement>('.k-af-name input')!
+      fireEvent.change(name, { target: { value: 'Launch plan' } })
+      const view = document.querySelector('.k-arts-scroll')!
+      view.scrollTop = 20_000
+      fireEvent.scroll(view)
+      await settle()
+      expect(document.querySelectorAll('[data-artifact-card="art_0"]')).toHaveLength(0)
+      expect(name.isConnected && name.value).toBe('Launch plan')
     } finally {
       guard.restore()
     }
