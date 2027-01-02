@@ -1085,7 +1085,7 @@ export function FileTree({
                           : row.path
                       }
                       row={row}
-                      initial={editing.kind === 'rename' ? nameOf(row.path) : ''}
+                      edit={editing}
                       label={
                         editing.kind === 'rename'
                           ? t('tree.renameLabel', { name: nameOf(row.path) })
@@ -1421,24 +1421,28 @@ function Chevron({ folder }: { folder: boolean }) {
  * A row whose name is typed: a new file's or folder's, or a row's new name. Enter or leaving the
  * field takes the name, unless it cannot be used; Esc drops it.
  */
-function NameRow({
+// What each open field holds, which its row forgets when it scrolls out of the window.
+const typedNames = new WeakMap<TreeEdit, string>()
+
+export function NameRow({
   row,
-  initial,
+  edit,
   label,
   problem,
   onFinish,
 }: {
   row: Line
-  initial: string
+  edit: TreeEdit
   label: string
   problem: (typed: string) => string | null
   onFinish: (typed: string | null) => Promise<string | null>
 }) {
-  const [value, setValue] = useState(initial)
+  const kept = typedNames.get(edit)
+  const [value, setValue] = useState(kept ?? (edit.kind === 'rename' ? nameOf(row.path) : ''))
   const [serverProblem, setServerProblem] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const valueRef = useRef(initial)
-  const didInitialSelect = useRef(false)
+  const valueRef = useRef(value)
+  const didInitialSelect = useRef(kept !== undefined)
   const mounted = useRef(true)
   const busy = useRef(false)
   const closed = useRef(false)
@@ -1502,6 +1506,7 @@ function NameRow({
         onChange={(event) => {
           const next = event.target.value
           valueRef.current = next
+          typedNames.set(edit, next)
           setValue(next)
           if (serverProblem !== null) setServerProblem(null)
         }}
