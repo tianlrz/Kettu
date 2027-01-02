@@ -225,6 +225,8 @@ export interface PullRequestForm {
   drafting: boolean
   draftError: string | null
   draftFallback?: { agent: string; from: string } | null
+  /** What is typed in the guide shown on the default branch, for the branch and commit it makes. */
+  guide: { branch?: string; message?: string } | null
 }
 
 export const EMPTY_PULL_REQUEST_FORM: PullRequestForm = {
@@ -238,6 +240,7 @@ export const EMPTY_PULL_REQUEST_FORM: PullRequestForm = {
   drafting: false,
   draftError: null,
   draftFallback: null,
+  guide: null,
 }
 
 /** Per-host GitHub reference cache, avatars, and git/gh tool detection state. */
@@ -1996,7 +1999,8 @@ function isPristinePullRequestForm(form: PullRequestForm): boolean {
     form.draftedFor === null &&
     !form.drafting &&
     form.draftError === null &&
-    (form.draftFallback ?? null) === null
+    (form.draftFallback ?? null) === null &&
+    form.guide === null
   )
 }
 

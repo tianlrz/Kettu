@@ -4,6 +4,7 @@ import { afterEach, expect, it } from 'vitest'
 import { extractDiffChangeRefs } from '@shared/diff-change'
 import type { BranchGraphCommit, ChangedFile, GitStatus } from '@shared/git'
 import { TooltipProvider } from '@renderer/components/ui/tooltip'
+import { CreatePullRequest } from '@renderer/features/git/pane/create-pr-form'
 import GitPane from '@renderer/features/git/pane/git-pane'
 import { setGitPaneTab, useGitStore } from '@renderer/stores/git'
 import {
@@ -119,6 +120,21 @@ afterEach(() => {
       nextSkip: 0,
       remotes: [],
     })
+})
+
+it('keeps what is typed in the PR guide until its branch is made', () => {
+  const open = (branch: string, typed?: string) => {
+    const now = { ...status(APP), head: { ...status(APP).head, branch } }
+    useGitStore.setState({ status: { [APP]: now } })
+    cleanup()
+    render(<CreatePullRequest status={now} files={FILES} changesError={null} panel="p" />)
+    const fields = [...document.querySelectorAll<HTMLInputElement>('[id^=pr-guide]')]
+    if (typed) fields.forEach((field) => fireEvent.change(field, { target: { value: typed } }))
+    return fields.map((field) => field.value)
+  }
+  open('main', 'fix-a')
+  expect(open('main')).toEqual(['fix-a', 'fix-a'])
+  expect([open('fix-a'), open('main')]).toEqual([[], ['', '']])
 })
 
 it('keeps one commit box across tab, repository and status changes', async () => {

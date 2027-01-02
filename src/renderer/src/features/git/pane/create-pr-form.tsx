@@ -233,10 +233,14 @@ function CreatePullRequestForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const [branchDraft, setBranchDraft] = useState<string | null>(null)
-  const [commitMsg, setCommitMsg] = useState(
-    () => useGitStore.getState().box[projectPath]?.message ?? '',
-  )
+  // The guide's own branch switch leaves its fields with the branch it started from.
+  const [from] = useState(() => pullRequestDraftBranch(status))
+  const guide = useGitStore((s) => pullRequestFormOf(s, projectPath, from).guide)
+  const typeGuide = (typed: typeof guide): void => {
+    const { guide: now } = pullRequestFormOf(useGitStore.getState(), projectPath, from)
+    updatePullRequestForm(projectPath, from, { guide: { ...now, ...typed } })
+  }
+  const commitMsg = useGitStore((s) => guide?.message ?? s.box[projectPath]?.message ?? '')
   const [writingCommit, setWritingCommit] = useState(false)
   const [commitDraftError, setCommitDraftError] = useState<string | null>(null)
   const [guidePhase, setGuidePhase] = useState<DefaultBranchPrStep | null>(null)
@@ -255,14 +259,19 @@ function CreatePullRequestForm({
     alive.current = true
     return () => {
       alive.current = false
+      // On another branch now, as the guide made it: the next guide starts afresh.
+      const now = useGitStore.getState().status[projectPath]
+      if (now && pullRequestDraftBranch(now) !== from) {
+        updatePullRequestForm(projectPath, from, { guide: null })
+      }
     }
-  }, [])
+  }, [projectPath, from])
 
   const suggestedBranch = useMemo(
     () => (canGuideDefault && branchesLoaded ? suggestPrBranchName(status, branches) : ''),
     [canGuideDefault, branchesLoaded, status, branches],
   )
-  const newBranch = branchDraft ?? suggestedBranch
+  const newBranch = guide?.branch ?? suggestedBranch
 
   // Unpublished, or with commits the remote does not have yet, it is pushed before it is opened.
   const pushesFirst = !!target && (target.setUpstream || (status.upstream?.ahead ?? 0) > 0)
@@ -365,7 +374,7 @@ function CreatePullRequestForm({
         })
       }
       if (!alive.current) return
-      setCommitMsg(written)
+      typeGuide({ message: written })
       setWritingCommit(false)
     } catch (failure) {
       if (errorCode(failure) === 'conflict') {
@@ -584,7 +593,7 @@ function CreatePullRequestForm({
                 placeholder={t('dialog.createPr.guide.branchPlaceholder')}
                 aria-invalid={(newBranch.trim() !== '' && branchValidation !== 'ok') || undefined}
                 className="kg-pr-input h-8.5 font-mono text-command focus-visible:ring-0"
-                onChange={(event) => setBranchDraft(event.target.value)}
+                onChange={(event) => typeGuide({ branch: event.target.value })}
               />
               {newBranch.trim() !== '' && branchValidationText && (
                 <p className="text-small text-danger">{branchValidationText}</p>
@@ -607,7 +616,7 @@ function CreatePullRequestForm({
                       : t('dialog.createPr.guide.commitPlaceholder')
                   }
                   className="kg-pr-input max-h-40 min-h-18 resize-none pr-9 text-control leading-[1.5] focus-visible:ring-0"
-                  onChange={(event) => setCommitMsg(event.target.value)}
+                  onChange={(event) => typeGuide({ message: event.target.value })}
                   onKeyDown={(event) => {
                     if (event.nativeEvent.isComposing || event.keyCode === 229) return
                     if (event.key === 'Enter' && isMod(event) && guideValid) {
