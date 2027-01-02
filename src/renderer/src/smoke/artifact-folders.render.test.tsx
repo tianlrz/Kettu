@@ -1,10 +1,10 @@
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ArtifactSummary } from '@shared/artifacts'
 import { Root } from '@renderer/app/root'
 import { OWN_SLOTS } from '@renderer/features/slots/own-slots'
 import { applyLanguage } from '@renderer/lib/i18n'
-import { useArtifactShelfStore } from '@renderer/stores/artifact-shelf'
+import { receiveShelfPatch, useArtifactShelfStore } from '@renderer/stores/artifact-shelf'
 import { openArtifactsFolder, setArtifactsArrange } from '@renderer/stores/artifacts-folder'
 import { useArtifactsStore } from '@renderer/stores/artifacts'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -96,6 +96,20 @@ describe('the Artifacts page with folders and pins', () => {
         act(() => leaveArtifactsFolder())
         await settle()
       }
+      // Picks for a folder outlast the search each was found by (#15084).
+      act(() => receiveShelfPatch(null, { folders: { later: { name: 'For later', rank: 2 } } }))
+      act(() => openArtifactsFolder('later'))
+      await settle()
+      fireEvent.click(document.querySelector('.k-af-empty button')!)
+      await settle()
+      for (const query of ['Kept', 'Loose']) {
+        act(() => useArtifactsStore.setState({ filter: query }))
+        await settle()
+        fireEvent.click(document.querySelector('[data-artifact-card]')!)
+      }
+      expect(document.querySelector('.k-arts__bulk-count')?.textContent).toBe('2 selected')
+      fireEvent.click(document.querySelector('.k-arts__bulk-btn--accent')!)
+      expect(useArtifactShelfStore.getState().byHost['']?.members[PINNED]).toBe('later')
     } finally {
       guard.restore()
     }

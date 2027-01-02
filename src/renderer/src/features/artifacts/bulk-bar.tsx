@@ -70,6 +70,7 @@ export function LiveBulkBar({
   into,
   keep,
   count,
+  hidden,
   total,
   busy,
   onSelectAll,
@@ -84,6 +85,7 @@ export function LiveBulkBar({
   pinned: boolean
   /** The folder they are being picked for, by name, when its page asked for them. */
   into: string | null
+  hidden: number
   /** Why none of them can be kept, when their host is too old for it. */
   keep: string | null
   onPin: () => void
@@ -95,7 +97,7 @@ export function LiveBulkBar({
   return (
     <div className="k-arts__bulk-bar" role="toolbar" aria-label={t('batch.toolbar')}>
       <BarStart
-        {...{ count, total, busy, onSelectAll, onInvert }}
+        {...{ count, hidden, total, busy, onSelectAll, onInvert }}
         all={t('batch.selectAllInView', { count: total })}
       />
       {into !== null ? (
@@ -205,12 +207,13 @@ export function TrashBulkBar({
 
 function BarStart({
   count,
+  hidden = 0,
   total,
   all,
   busy,
   onSelectAll,
   onInvert,
-}: Omit<BarProps, 'onExit'> & { all: string }) {
+}: Omit<BarProps, 'onExit'> & { all: string; hidden?: number }) {
   const { t } = useTranslation('artifacts')
   return (
     <>
@@ -218,7 +221,7 @@ function BarStart({
       <button
         type="button"
         className="k-arts__bulk-btn"
-        disabled={busy || count === total}
+        disabled={busy || count - hidden === total}
         onClick={onSelectAll}
       >
         {all}

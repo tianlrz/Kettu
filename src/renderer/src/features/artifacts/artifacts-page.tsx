@@ -563,6 +563,11 @@ export default function ArtifactsPage({
   const orderedTrashIds = useMemo(() => (trash ?? []).map((a) => a.id), [trash])
 
   // Drop selected ids that a filter, search, or host change hid so they never return if filters widen.
+  // Not while picking for a folder: there, each search is for one more to put in it.
+  const keptIds = useMemo(
+    () => (into && list ? list.map((a) => a.id) : orderedLiveIds),
+    [into, list, orderedLiveIds],
+  )
   const filterKey = JSON.stringify([
     filter,
     kindFilter,
@@ -576,7 +581,7 @@ export default function ArtifactsPage({
   if (filterKey !== filterKeyWas) {
     setFilterKeyWas(filterKey)
     if (selectionScope === 'live' && rawSelectedIds.size > 0) {
-      const pruned = pruneArtifactSelection(rawSelectedIds, orderedLiveIds)
+      const pruned = pruneArtifactSelection(rawSelectedIds, keptIds)
       if (pruned.size !== rawSelectedIds.size) setRawSelectedIds(pruned)
       if (selectionAnchorId !== null && !orderedLiveIds.includes(selectionAnchorId)) {
         setSelectionAnchorId(null)
@@ -588,10 +593,10 @@ export default function ArtifactsPage({
   const trashSelecting =
     !away && selectionScope === 'trash' && binOpen && orderedTrashIds.length > 0
   const activeLiveSelection = useMemo(
-    () =>
-      liveSelecting ? pruneArtifactSelection(rawSelectedIds, orderedLiveIds) : EMPTY_SELECTION,
-    [liveSelecting, rawSelectedIds, orderedLiveIds],
+    () => (liveSelecting ? pruneArtifactSelection(rawSelectedIds, keptIds) : EMPTY_SELECTION),
+    [liveSelecting, rawSelectedIds, keptIds],
   )
+  const hiddenPicks = [...activeLiveSelection].filter((id) => !orderedLiveIds.includes(id))
   const activeTrashSelection = useMemo(
     () =>
       trashSelecting ? pruneArtifactSelection(rawSelectedIds, orderedTrashIds) : EMPTY_SELECTION,
@@ -661,13 +666,14 @@ export default function ArtifactsPage({
 
   const selectAllLive = () => {
     if (batchBusy || !liveSelecting) return
-    setRawSelectedIds(selectAllInView(orderedLiveIds))
+    setRawSelectedIds(selectAllInView([...hiddenPicks, ...orderedLiveIds]))
     setSelectionAnchorId(orderedLiveIds.at(-1) ?? null)
   }
 
   const invertLive = () => {
     if (batchBusy || !liveSelecting) return
-    setRawSelectedIds(invertSelectionInView(orderedLiveIds, activeLiveSelection))
+    const inverted = invertSelectionInView(orderedLiveIds, activeLiveSelection)
+    setRawSelectedIds(new Set([...hiddenPicks, ...inverted]))
     setSelectionAnchorId(null)
   }
 
@@ -1709,6 +1715,7 @@ export default function ArtifactsPage({
           into={into?.name ?? null}
           keep={[...activeLiveSelection].some(keeps) ? null : updateFirst}
           count={activeLiveSelection.size}
+          hidden={hiddenPicks.length}
           total={orderedLiveIds.length}
           busy={batchBusy}
           onSelectAll={selectAllLive}
@@ -1720,7 +1727,9 @@ export default function ArtifactsPage({
             pinArtifacts(ids, !ids.every((id) => shelved.pins.has(id)))
           }}
           onPutInto={() => {
-            const ids = orderedLiveIds.filter((id) => activeLiveSelection.has(id))
+            const ids = [...hiddenPicks, ...orderedLiveIds].filter((id) =>
+              activeLiveSelection.has(id),
+            )
             const to = into && folderById(shelved.folders, into.id)
             exitSelectMode()
             if (!to) return
