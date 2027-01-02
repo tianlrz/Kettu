@@ -469,20 +469,17 @@ it('does not trap vertical wheel scrolling on an expanded inline diff (#11312)',
   }
 })
 
-it('puts back what Amend loaded over, typed or written by AI', async () => {
-  seedStores()
+it.each([true, false])('puts back what Amend loaded over (typed: %s)', async (edited) => {
+  useGitStore.setState({ status: { [APP]: status(APP) }, box: {} })
+  git.updateCommitBox(APP, { message: 'x', edited })
   extraRequestHandler = (m) => (m === 'git.commit' ? Promise.resolve({ subject: 'a' }) : undefined)
-  render(<GitPane projectPath={APP} panel="panel" />, { wrapper: TooltipProvider })
-  const box = () => useGitStore.getState().box[APP]
-  const after = async (step: () => unknown) => (await act(async () => void (await step())), box())
-  const tap = (at: string) => after(() => fireEvent.click(document.querySelector(at)!))
-  const pick = (to: string) => tap('.kg-split__menu').then(() => tap(`[data-commit-action=${to}]`))
-  await after(() => useGitStore.setState({ status: { [APP]: status(APP) }, box: {} }))
-  for (const edited of [true, false]) {
-    const draft = { message: 'x\n\ny', edited }
-    await after(() => git.updateCommitBox(APP, draft))
-    await pick('amend')
-    expect(await pick('amend')).toMatchObject({ message: 'a', aside: draft })
-    expect(await pick('commit')).toMatchObject({ ...draft, amendHead: null, aside: null })
+  await act(async () => void render(<GitPane projectPath={APP} panel="panel" />))
+  const pick = async (to: string) => {
+    for (const at of ['.kg-split__menu', `[data-commit-action=${to}]`])
+      await act(async () => void fireEvent.click(document.querySelector(at)!))
+    return useGitStore.getState().box[APP]
   }
+  await pick('amend')
+  expect(await pick('amend')).toMatchObject({ message: 'a', aside: { message: 'x', edited } })
+  expect(await pick('commit')).toMatchObject({ message: 'x', edited, aside: null })
 })

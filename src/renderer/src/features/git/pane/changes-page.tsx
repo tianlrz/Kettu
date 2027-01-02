@@ -159,10 +159,7 @@ export function ChangesPage({
         void loadAmendMessage(projectPath, status.head.oid, { force: true, quiet: true })
       }
     } else {
-      const currentBox = useGitStore.getState().box[projectPath] ?? EMPTY_BOX
-      if (currentBox.amendHead !== null && !currentBox.edited) {
-        leaveAmend(projectPath, { problem: null })
-      }
+      leaveAmend(projectPath, { problem: null })
       const afterClear = useGitStore.getState().box[projectPath] ?? EMPTY_BOX
       const excluded = leftOutFiles(data, nextLeftOut)
       const tickedPaths = [
